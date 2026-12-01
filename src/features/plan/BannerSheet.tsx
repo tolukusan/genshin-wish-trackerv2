@@ -23,6 +23,14 @@ function stateChip(r: ChainStopResult): string {
   return r.fatePointsBefore > 0 || r.guaranteedBefore ? 'Fate Point' : 'No Fate Point'
 }
 
+/** What each marker on the chance curve means, in one or two sentences. */
+function markerTip(key: string, n: number, chance: string, end: string, r: ChainStopResult): string {
+  const loses = r.bannerType === 'character' ? 'loses the 50/50' : 'is the wrong item'
+  if (key === 'you') return `The pulls you'll have for this banner by ${end}. With ${n} pulls your chance is ${chance}.`
+  if (key === 'typ') return `The even-odds point: with ${n} pulls you'd get it about half the time, starting from pity ${r.pityBefore}.`
+  return `Certain with ${n} pulls, even with the worst luck: every 5★ at hard pity, and every one that can go wrong ${loses}.`
+}
+
 interface BannerSheetProps {
   result: ChainStopResult
   /** Pulls in the wallet today. */
@@ -88,6 +96,8 @@ export function BannerSheet({ result: r, wallet, pitySource, onClose }: BannerSh
     [config, r.bannerType, r.pityBefore, r.guaranteedBefore, r.fatePointsBefore, r.copies, xMax],
   )
   const typical = typicalPulls(curve)
+  // Which marker's explanation is showing (hover, focus or tap).
+  const [tip, setTip] = useState<string | null>(null)
   const at = (n: number) => curve[Math.min(curve.length - 1, Math.max(0, Math.round(n)))] ?? 0
 
   const income = useMemo(() => {
@@ -149,7 +159,8 @@ export function BannerSheet({ result: r, wallet, pitySource, onClose }: BannerSh
           </span>
         </div>
 
-        <svg viewBox={`0 -24 ${W} 220`} className="mt-[22px] block w-full overflow-visible" role="img"
+        <div className="relative mt-[22px]">
+        <svg viewBox={`0 -24 ${W} 220`} className="block w-full overflow-visible" role="img"
           aria-label={`Chance rises with pulls: ${formatChance(at(available))} at your ${available} pulls; certain at ${r.pullsForGuarantee}.`}>
           <defs>
             <linearGradient id="sheet-fill" x1="0" x2="0" y1="0" y2="1">
@@ -174,8 +185,26 @@ export function BannerSheet({ result: r, wallet, pitySource, onClose }: BannerSh
             const crowded = prev && Math.abs(cx(m.n) - cx(prev.n)) < 44
             const dy = crowded ? 30 : 0
             return (
-              <g key={`l-${m.key}`}>
-                <text x={labelX(m.n)} y={-12 + dy} fontSize={11} fill={m.you ? 'var(--color-accent-300)' : 'var(--color-neutral-300)'}>{m.label}</text>
+              <g
+                key={`l-${m.key}`}
+                role="button"
+                tabIndex={0}
+                aria-label={`${m.label} ${Math.round(m.n)}: what does this mean?`}
+                aria-describedby={tip === m.key ? 'marker-tip' : undefined}
+                className="cursor-help outline-none [&:focus-visible>rect]:stroke-accent-300"
+                // Mouse: hover. Keyboard: focus, Enter or Space. Touch: tap toggles.
+                onPointerEnter={(e) => { if (e.pointerType === 'mouse') setTip(m.key) }}
+                onPointerLeave={(e) => { if (e.pointerType === 'mouse') setTip(null) }}
+                onPointerUp={(e) => { if (e.pointerType !== 'mouse') setTip((t) => (t === m.key ? null : m.key)) }}
+                onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) setTip(m.key) }}
+                onBlur={() => setTip(null)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setTip((t) => (t === m.key ? null : m.key)) }
+                  if (e.key === 'Escape' && tip) { e.stopPropagation(); setTip(null) }
+                }}
+              >
+                <rect x={labelX(m.n) - 4} y={-26 + dy} width={48} height={33} rx={4} fill="transparent" strokeWidth={1} />
+                <text x={labelX(m.n)} y={-12 + dy} fontSize={11} fill={m.you ? 'var(--color-accent-300)' : 'var(--color-neutral-300)'} style={{ textDecoration: 'underline dotted' }}>{m.label}</text>
                 <text x={labelX(m.n)} y={2 + dy} fontSize={13} fontWeight={600} fill={m.you ? 'var(--color-accent-200)' : 'var(--color-text)'}>{Math.round(m.n)}</text>
               </g>
             )
@@ -183,6 +212,26 @@ export function BannerSheet({ result: r, wallet, pitySource, onClose }: BannerSh
           <text x={0} y={180} fontSize={10} fill="var(--color-neutral-500)">0 pulls</text>
           <text x={W} y={180} fontSize={10} textAnchor="end" fill="var(--color-neutral-500)">{xMax}</text>
         </svg>
+        {(() => {
+          const m = marks.find((k) => k.key === tip)
+          if (!m) return null
+          const i = marks.indexOf(m)
+          const prev = marks[i - 1]
+          const dy = prev && Math.abs(cx(m.n) - cx(prev.n)) < 44 ? 30 : 0
+          const x = (labelX(m.n) / W) * 100
+          const top = ((dy + 10 + 24) / 220) * 100
+          return (
+            <div
+              id="marker-tip"
+              role="tooltip"
+              className="pointer-events-none absolute z-10 w-[220px] rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-xs leading-snug text-neutral-200 shadow-lg"
+              style={{ top: `${top}%`, ...(x < 50 ? { left: `${Math.max(0, x - 2)}%` } : { right: `${Math.max(0, 100 - x - 14)}%` }) }}
+            >
+              {markerTip(m.key, Math.round(m.n), formatChance(at(m.n)), end, r)}
+            </div>
+          )
+        })()}
+        </div>
 
         <div className="mt-[22px]">
           <label htmlFor="what-if" className="flex justify-between text-[13px]">
