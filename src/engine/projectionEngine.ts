@@ -293,14 +293,21 @@ function computeRoadmapSnapshot(
 
   // Bridge Data Entry to the first future patch. Generic active-patch event
   // rewards stay excluded because claimed rewards cannot be inferred.
+  //
+  // One rule for every reward with a date: it counts if it lands after today
+  // and on or before the last bridge day. Anything that reset today is assumed
+  // already cleared and in the Wallet; a reward on the banner's last day can
+  // still be pulled with. From the first future patch's start day on, that
+  // patch's all-inclusive estimate covers the rewards instead.
   const firstFuturePatchStart = patches
     .map((p) => parseISO(p.startDate))
     .filter((date) => date > today)
     .sort((a, b) => a.getTime() - b.getTime())[0]
-  const bridgeCutoff = firstFuturePatchStart && firstFuturePatchStart < cutoff
-    ? firstFuturePatchStart
+  const bridgeLast = firstFuturePatchStart && firstFuturePatchStart <= cutoff
+    ? addDays(firstFuturePatchStart, -1)
     : cutoff
-  const bridgeDays = Math.max(0, differenceInDays(bridgeCutoff, today))
+  const inBridge = (date: Date) => date > today && date <= bridgeLast
+  const bridgeDays = Math.max(0, differenceInDays(bridgeLast, today))
 
   if (config.commissionsIncluded) {
     const primos = bridgeDays * r.dailyCommissions
@@ -310,7 +317,7 @@ function computeRoadmapSnapshot(
 
   const bridgeMonthlyOccurrences = (day: number) => {
     let count = 0
-    for (let d = 0; d < bridgeDays; d++) {
+    for (let d = 1; d <= bridgeDays; d++) {
       if (addDays(today, d).getDate() === day) count++
     }
     return count
@@ -331,26 +338,19 @@ function computeRoadmapSnapshot(
     push({ source: 'Current-patch Monthly Shop', primogems: 0, fates })
   }
   if (config.stygianOnslaughtEnabled) {
-    const hits = patches.map((p) => addDays(parseISO(p.startDate), 7))
-      .filter((date) => date > today && date < bridgeCutoff).length
+    const hits = patches.map((p) => addDays(parseISO(p.startDate), 7)).filter(inBridge).length
     const primos = hits * r.stygianOnslaughtMax
     gainedPrimos += primos
     push({ source: 'Current-patch Stygian Onslaught', primogems: primos, fates: 0 })
   }
   if (config.characterTrialsEnabled) {
-    const phases = patches.flatMap((p) => p.phases).filter((phase) => {
-      const date = parseISO(phase.startDate)
-      return date > today && date < bridgeCutoff
-    }).length
+    const phases = patches.flatMap((p) => p.phases).filter((phase) => inBridge(parseISO(phase.startDate))).length
     const primos = phases * r.trialPrimosPerPhase
     gainedPrimos += primos
     push({ source: 'Current-patch Character Trials', primogems: primos, fates: 0 })
   }
   if (config.livestreamIncluded) {
-    const hits = patches.slice(1).filter((patch) => {
-      const date = addDays(parseISO(patch.startDate), -12)
-      return date > today && date < bridgeCutoff
-    }).length
+    const hits = patches.slice(1).filter((patch) => inBridge(addDays(parseISO(patch.startDate), -12))).length
     const primos = hits * r.livestreamPrimos
     gainedPrimos += primos
     push({ source: 'Current-patch Livestream Codes', primogems: primos, fates: 0 })

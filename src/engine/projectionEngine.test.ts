@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { runChain, runProjection } from './projectionEngine'
+import { getRoadmapSnapshot, runChain, runProjection } from './projectionEngine'
 import { config, patches, player, stop } from '@/test/fixtures'
 
 const target = { patchId: 'p73', phase: 1 as const, label: '', pullsNeeded: 0, copies: 1 }
@@ -142,5 +142,48 @@ describe('runChain', () => {
     expect(none.successChance).toBeGreaterThan(0)
     expect(none.successChance).toBeLessThan(1)
     expect(lots.successChance).toBe(1)
+  })
+})
+
+describe('rewards that reset today are assumed already cleared', () => {
+  // Fixture: v7.2 runs Nov 4 – Dec 16, v7.3 starts Dec 16.
+  const all = {
+    ...config,
+    commissionsIncluded: true,
+    spiralAbyssEnabled: true,
+    imaginariumTheatreEnabled: true,
+    monthlyShopIncluded: true,
+  }
+  const income = (today: string, cutoff: string) => {
+    const snap = getRoadmapSnapshot({ player, config: all, patches, cutoff, today: new Date(`${today}T09:00:00`) })
+    const get = (source: string) => snap.breakdown.find((b) => b.source === source)
+    return {
+      theatre: get('Current-patch Imaginarium Theatre')?.primogems ?? 0,
+      shop: get('Current-patch Monthly Shop')?.fates ?? 0,
+      abyss: get('Current-patch Spiral Abyss')?.primogems ?? 0,
+      commissions: get('Current-patch Daily Commissions')?.primogems ?? 0,
+    }
+  }
+  const r = config.recurring
+
+  it("doesn't count the Theatre and shop on the day they reset, but did the day before", () => {
+    expect(income('2026-12-01', '2026-12-10')).toMatchObject({ theatre: 0, shop: 0 })
+    expect(income('2026-11-30', '2026-12-10')).toMatchObject({ theatre: r.imaginariumTheatreMax, shop: r.monthlyShopIntertwined })
+  })
+
+  it("doesn't count the Abyss on its reset day", () => {
+    expect(income('2026-11-16', '2026-11-30').abyss).toBe(0)
+    expect(income('2026-11-15', '2026-11-30').abyss).toBe(r.spiralAbyssMax)
+  })
+
+  it("counts a reset on the banner's last day, since you can still pull with it", () => {
+    expect(income('2026-11-20', '2026-12-01').theatre).toBe(r.imaginariumTheatreMax)
+  })
+
+  it('counts commissions from tomorrow, up to the day before the next patch', () => {
+    // Dec 2 – Dec 10
+    expect(income('2026-12-01', '2026-12-10').commissions).toBe(9 * r.dailyCommissions)
+    // Dec 2 – Dec 15; from Dec 16 the v7.3 estimate covers it
+    expect(income('2026-12-01', '2027-01-05').commissions).toBe(14 * r.dailyCommissions)
   })
 })

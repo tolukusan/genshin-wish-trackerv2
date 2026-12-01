@@ -40,6 +40,7 @@ export const GUIDE: GuideTopic[] = [
     summary: 'Your current resources plus predictable future income: commissions, endgame modes, the shop, Welkin/Battle Pass if active, and an estimate per future patch.',
     body: [
       'A projection starts from what you entered in Wallet and adds income you can reasonably expect before the banner. For the rest of the patch running now, that is daily commissions, Spiral Abyss, Imaginarium Theater, Stygian Onslaught, the monthly shop, character trials and livestream codes.',
+      'Anything that resets today (daily commissions, Spiral Abyss, Imaginarium Theater, the monthly shop) is assumed already cleared and in your Wallet, so counting starts tomorrow. A reward that lands on a banner\'s last day still counts for it.',
       'Welkin Moon and the Battle Pass are only counted if you turned them on in Wallet.',
       'Rewards from events in the patch that is running now are not counted, because the app cannot know which ones you already claimed. Each future patch adds an all-inclusive wish estimate based on its patch type (see "Patch types").',
       'Every number in Settings can be changed if your own experience differs.',

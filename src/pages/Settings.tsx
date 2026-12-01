@@ -169,7 +169,7 @@ export function Settings() {
             <section className="card p-5">
                 <SectionHeader
                     title="Recurring Rewards"
-                    sub="Counted for the rest of the patch running now (Welkin Moon for as long as it lasts). Future patches use the all-inclusive Plan wish estimates below instead."
+                    sub="Counted for the rest of the patch running now, starting tomorrow: anything that reset today is assumed cleared and already in your Wallet. Welkin Moon counts for as long as it lasts. Future patches use the all-inclusive Plan wish estimates below instead."
                 />
                 <div className="grid sm:grid-cols-2 gap-4">
                     <NumberInput
