@@ -1,50 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { getRoadmapSnapshot, runChain, runProjection } from './projectionEngine'
+import { getRoadmapSnapshot, runChain } from './projectionEngine'
 import { config, patches, player, stop } from '@/test/fixtures'
-
-const target = { patchId: 'p73', phase: 1 as const, label: '', pullsNeeded: 0, copies: 1 }
-
-describe('runProjection', () => {
-  it('gives the same answer at any time of day', () => {
-    const results = ['2026-12-01T00:00:00', '2026-12-01T09:00:00', '2026-12-01T23:59:00'].map((t) =>
-      runProjection({ player, config, patches, target, today: new Date(t) }),
-    )
-    for (const r of results) {
-      expect(r.atStart.daysToTarget).toBe(15)
-      expect(r.atStart.totalPulls).toBe(results[0].atStart.totalPulls)
-      expect(r.atEnd.totalPulls).toBe(results[0].atEnd.totalPulls)
-    }
-  })
-
-  it('counts the Spiral Abyss reset on the banner start day (Dec 16)', () => {
-    const r = runProjection({ player, config, patches, target, today: new Date('2026-12-01T09:00:00') })
-    const abyss = r.atStart.breakdown.find((b) => b.source.startsWith('Spiral Abyss'))
-    expect(abyss?.source).toBe('Spiral Abyss (1×)')
-    const commissions = r.atStart.breakdown.find((b) => b.source === 'Daily Commissions')
-    expect(commissions?.primogems).toBe(15 * 60)
-  })
-
-  it('adds starglitter refunds only when enabled', () => {
-    const today = new Date('2026-12-01')
-    const off = runProjection({ player, config, patches, target, today })
-    const on = runProjection({ player, config: { ...config, starglitterRefundIncluded: true }, patches, target, today })
-    expect(off.atEnd.breakdown.some((b) => b.source.startsWith('Starglitter refunds'))).toBe(false)
-    expect(on.atEnd.totalPulls).toBe(off.atEnd.totalPulls + Math.floor(off.atEnd.totalPulls * 0.1))
-    expect(on.atEnd.breakdown.find((b) => b.source.startsWith('Starglitter refunds'))?.source)
-      .toBe('Starglitter refunds (est. 10%)')
-  })
-
-  it('costs a fresh 50/50 at two hard pities under strict guarantee', () => {
-    const r = runProjection({ player, config, patches, target, today: new Date('2026-12-01') })
-    expect(r.pullsToPity).toBe(90)
-    expect(r.pullsForGuarantee).toBe(180)
-    const guaranteed = runProjection({
-      player: { ...player, characterBannerGuaranteed: true, characterBannerPity: 30 },
-      config, patches, target, today: new Date('2026-12-01'),
-    })
-    expect(guaranteed.pullsForGuarantee).toBe(60)
-  })
-})
 
 describe('runChain', () => {
   const today = new Date('2026-12-01T09:00:00')

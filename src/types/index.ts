@@ -57,7 +57,6 @@ export interface IncomeToggles {
   imaginariumTheatreEnabled: boolean
   stygianOnslaughtEnabled: boolean
   characterTrialsEnabled: boolean
-  battlePassIncluded: boolean
   monthlyShopIncluded: boolean
 }
 
@@ -108,25 +107,6 @@ export interface ForecastSnapshot {
   totalPrimos: number
   totalPulls: number
   breakdown: BreakdownItem[]
-}
-
-export interface ForecastResult {
-  // Banner start (phase start date)
-  atStart: ForecastSnapshot
-  // Banner end (phase start + bannerDurationDays)
-  atEnd: ForecastSnapshot
-  // Incremental income earned during the banner window (start → end), current resources excluded
-  deltaAtEnd: ForecastSnapshot
-  // Shared pity info
-  pityAtTarget: number
-  guaranteedAtTarget: boolean
-  // Pulls needed to reach hard pity (guarantees *a* 5-star, not necessarily this character)
-  pullsToPity: number
-  pullsNeeded: number
-  // Worst case: pulls needed to guarantee THIS character (doubles if on 50/50, since you might lose it)
-  pullsForGuarantee: number
-  canGuaranteeAtStart: boolean
-  canGuaranteeAtEnd: boolean
 }
 
 export interface BreakdownItem {

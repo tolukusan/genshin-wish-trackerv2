@@ -15,7 +15,7 @@ export const config: ProjectionConfig = {
   },
   commissionsIncluded: true, welkinIncluded: false, spiralAbyssEnabled: true,
   imaginariumTheatreEnabled: true, stygianOnslaughtEnabled: true, characterTrialsEnabled: true,
-  battlePassIncluded: true, monthlyShopIncluded: true, maintenanceIncluded: true, livestreamIncluded: true,
+  monthlyShopIncluded: true, maintenanceIncluded: true, livestreamIncluded: true,
 
   fiftyFiftyWinPercent: 50, starglitterRefundIncluded: false,
 }

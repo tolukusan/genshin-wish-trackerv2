@@ -66,7 +66,6 @@ const defaultConfig: ProjectionConfig = {
     imaginariumTheatreEnabled: true,
     stygianOnslaughtEnabled: true,
     characterTrialsEnabled: true,
-    battlePassIncluded: false,
     monthlyShopIncluded: true,
     maintenanceIncluded: true,
     livestreamIncluded: true,
