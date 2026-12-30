@@ -15,8 +15,8 @@ export const VERY_LIKELY_FLOOR = 0.9
 export const LIKELY_FLOOR = 0.6
 export const RISKY_FLOOR = 0.3
 
-export function verdictFor(r: Pick<ChainStopResult, 'availableAtEnd' | 'pullsForGuarantee' | 'successChance'>): Verdict {
-  if (r.availableAtEnd >= r.pullsForGuarantee) return 'secured'
+export function verdictFor(r: Pick<ChainStopResult, 'secured' | 'successChance'>): Verdict {
+  if (r.secured) return 'secured'
   if (r.successChance >= VERY_LIKELY_FLOOR) return 'very-likely'
   if (r.successChance >= LIKELY_FLOOR) return 'likely'
   if (r.successChance >= RISKY_FLOOR) return 'risky'
@@ -86,7 +86,7 @@ export function buildPlanGroups(patches: Patch[], results: ChainStopResult[], to
 /** Pulls the roadmap model projects you will have by a date, before any planned spending. */
 export type SnapshotFn = (isoDate: string) => number
 
-/** Projected balance at a date: income up to then minus spending on banners that ended before it. */
+/** Average projected balance at a date: income up to then minus average spending on banners that ended before it. */
 export function balanceAt(isoDate: string, results: ChainStopResult[], snapshot: SnapshotFn): number {
   const at = parseISO(isoDate).getTime()
   const spent = results
@@ -114,7 +114,7 @@ export interface BalancePoint {
 
 /**
  * Projected pull balance from today to `endDate`, as a step series: it rises
- * with income and drops at the end of each banner by what the plan spends.
+ * with income and drops at the end of each banner by what the plan spends on average.
  */
 export function balanceSeries(
   results: ChainStopResult[],
@@ -232,6 +232,11 @@ export function bannerTypeLabel(type: WishBannerType, copies: number): string {
   return copies > 1 || type === 'character' ? `${name} ×${copies}` : name
 }
 
+/** " · max 80" after the banner kind when a budget is set. */
+export function budgetText(r: Pick<ChainStopResult, 'budget'>): string {
+  return r.budget === undefined ? '' : ` · max ${r.budget}`
+}
+
 /** The names typed in Settings → Featured Characters for a phase, e.g. "Mitya, Linnea". */
 export function featuredText(names: readonly string[] | undefined): string {
   return (names ?? []).map((n) => n.trim()).filter(Boolean).join(', ')
@@ -255,15 +260,18 @@ export function bannerTitle(r: ChainStopResult, withVersion: boolean): string {
 }
 
 /**
- * What the plan does with your pulls on this banner. It goes all-in up to the
- * guarantee, so either it covers the worst case and carries the rest, or it
- * spends everything and says how far short of the guarantee that leaves you.
+ * What the plan does with your pulls on this banner: all-in or up to your budget, stopping once you
+ * have what you want. How soon that happens is luck, so these are averages.
  */
 export function spendLine(r: ChainStopResult): string {
-  const pity = `pity ${r.pityAfter} after`
-  if (r.actualSpend <= 0) return `No pulls left · carry 0 · ${pity}`
-  if (r.actualSpend >= r.pullsForGuarantee) return `Spend ${r.actualSpend} · carry ≈ ${r.remainingAfter} · ${pity}`
-  return `All ${r.actualSpend} in · carry 0 · ${pity}`
+  if (r.budget === 0) return 'Budget 0 · every pull carries forward'
+  if (r.successChance === 0) return 'No pulls left for this banner'
+  return `Avg spend ${r.actualSpend}, carry ${r.remainingAfter} · median pity ${r.pityAfter}`
+}
+
+/** "pity 36" when known, "median pity 0" when it depends on earlier banners. */
+export function pityBeforeText(r: Pick<ChainStopResult, 'startVaries' | 'pityBefore'>): string {
+  return `${r.startVaries ? 'median ' : ''}pity ${r.pityBefore}`
 }
 
 export interface CardRow {
@@ -273,15 +281,17 @@ export interface CardRow {
 
 /**
  * The card's start and end rows: "Start · Nov 25" "9 pulls · pity 10" and
- * "End · Dec 15" "41 pulls · worst case 170". A banner already running starts "Now".
+ * "End · Dec 15" "41 pulls · worst case 170". Once earlier banners make the
+ * start uncertain they read "avg 9 · median pity 0" and "avg 41 · worst case 180".
+ * A banner already running starts "Now".
  */
 export function pullsRows(r: ChainStopResult, today = new Date()): { start: CardRow; end: CardRow } {
-  const pulls = (n: number) => `${n} pull${n === 1 ? '' : 's'}`
+  const pulls = (n: number) => (r.startVaries ? `avg ${n}` : `${n} pull${n === 1 ? '' : 's'}`)
   const running = parseISO(r.phaseDate) <= startOfDay(today)
   return {
     start: {
       label: running ? 'Now' : `Start · ${format(parseISO(r.phaseDate), 'MMM d')}`,
-      text: `${pulls(Math.max(0, r.availableAtStart))} · pity ${r.pityBefore}`,
+      text: `${pulls(Math.max(0, r.availableAtStart))} · ${pityBeforeText(r)}`,
     },
     end: {
       label: `End · ${format(parseISO(r.phaseEndDate), 'MMM d')}`,
@@ -302,35 +312,34 @@ export interface SumRow {
 
 /**
  * Where a banner's pulls come from: wallet today, plus income up to the
- * banner's end, minus what earlier banners in the plan spent. The rows add up
+ * banner's end, minus what earlier banners in the plan spend on average. The rows add up
  * to availableAtEnd exactly; income is whatever makes up the difference, so a
  * rounding gap in the projection can never make the sum look wrong.
  */
-export function pullLedger(r: ChainStopResult, wallet: number): SumRow[] {
+export function pullLedger(r: ChainStopResult, wallet: number, today = new Date()): SumRow[] {
   const start = format(parseISO(r.phaseDate), 'MMM d')
   const rows: SumRow[] = [{ label: 'In your wallet now', pulls: wallet }]
-  const running = parseISO(r.phaseDate) <= startOfDay(new Date())
+  const running = parseISO(r.phaseDate) <= startOfDay(today)
   if (!running) rows.push({ label: `Income to ${start}`, detail: 'estimate', pulls: r.availableAtStart + r.spentBefore - wallet })
-  if (r.spentBefore > 0) rows.push({ label: 'Spent on earlier banners', pulls: -r.spentBefore })
-  rows.push({ label: running ? 'Now' : `At the start · ${start}`, detail: `pity ${r.pityBefore}`, pulls: r.availableAtStart, subtotal: true })
+  if (r.spentBefore > 0) rows.push({ label: 'Spent on earlier banners', detail: 'average', pulls: -r.spentBefore })
+  rows.push({ label: running ? 'Now' : `At the start · ${start}`, detail: pityBeforeText(r), pulls: r.availableAtStart, subtotal: true })
   rows.push({ label: 'Earned during the banner', detail: 'estimate', pulls: r.availableAtEnd - r.availableAtStart })
   return rows
 }
 
 /**
- * Why the worst case is what it is: pulls to the next 5★ from the pity you
- * start at, then a lost 50/50 (or Fate Point) and any extra copies. The rows
- * add up to pullsForGuarantee, mirroring the engine's bannerThresholds.
+ * Why the worst case is what it is: pulls to the next 5★ from the least
+ * helpful pity you could start at, then a lost 50/50 (or Fate Point) and any extra copies. The rows
+ * add up to pullsForGuarantee, mirroring the engine's pullsToGuarantee.
  */
 export function worstCaseSteps(r: ChainStopResult): SumRow[] {
   const hard = GAME_RULES.hardPity[r.bannerType]
-  const nextSecured = r.guaranteedBefore || (r.bannerType !== 'character' && r.fatePointsBefore > 0)
   const rows: SumRow[] = [{
     label: 'Next 5★',
-    detail: `from pity ${r.pityBefore}, certain by ${hard}`,
+    detail: `from pity ${r.worstStart.pity}, certain by ${hard}`,
     pulls: r.pullsToNextFiveStar,
   }]
-  if (!nextSecured) {
+  if (!r.worstStart.guaranteed) {
     rows.push(r.bannerType === 'character'
       ? { label: 'If it loses the 50/50', detail: 'the next 5★ is guaranteed', pulls: hard }
       : { label: 'If it isn’t your pick', detail: 'a Fate Point makes the next one yours', pulls: hard })
@@ -342,7 +351,7 @@ export function worstCaseSteps(r: ChainStopResult): SumRow[] {
   return rows
 }
 
-/** The latest earlier banner of the same kind that spent pulls: it set this banner's starting pity. */
+/** The latest earlier banner of the same kind that spent pulls: it decides this banner's starting pity. */
 export function pitySource(results: ChainStopResult[], r: ChainStopResult): ChainStopResult | null {
   const i = results.indexOf(r)
   for (let j = i - 1; j >= 0; j--) {

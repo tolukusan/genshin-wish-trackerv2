@@ -50,46 +50,64 @@ export interface OddsStart {
 }
 
 /**
- * Cumulative chance curve: element n is the probability of having at least
- * `copies` featured items within n pulls (element 0 is always 0).
- * Exact dynamic programme over (pity, guaranteed, copies obtained).
+ * Advances a distribution by one pull and returns the probability of getting
+ * the last wanted copy on that pull. `live[(c * 2 + g) * hardPity + k]` is the
+ * probability of having c copies, guaranteed g, and k pulls since the last
+ * 5-star, without having succeeded yet. `next` is overwritten. `top` is the
+ * highest k in use, if known, to skip the ones that can't be reached yet.
  */
-export function chanceCurve(odds: BannerOdds, start: OddsStart, maxPulls: number, copies = 1): number[] {
+export function stepPulls(odds: BannerOdds, live: Float64Array, next: Float64Array, copies: number, top = odds.hardPity - 1): number {
+  const hard = odds.hardPity
+  let success = 0
+  next.fill(0)
+  for (let k = 0; k <= top; k++) {
+    const rate = fiveStarRate(odds, k + 1)
+    for (let c = 0; c < copies; c++) {
+      for (let g = 0; g < 2; g++) {
+        const i = (c * 2 + g) * hard + k
+        const p = live[i]
+        if (p === 0) continue
+        const win = g === 1 ? 1 : odds.featuredChance
+        // Featured 5-star
+        const hit = p * rate * win
+        if (c + 1 >= copies) success += hit
+        else next[(c + 1) * 2 * hard] += hit
+        // Off-target 5-star: next one is guaranteed
+        next[(c * 2 + 1) * hard] += p * rate * (1 - win)
+        // No 5-star
+        if (rate < 1) next[i + 1] += p * (1 - rate)
+      }
+    }
+  }
+  return success
+}
+
+/**
+ * Cumulative chance curve: element n is the probability of having at least
+ * `copies` featured items within n pulls (element 0 is always 0). Starts from
+ * one pity state, or from several weighted by probability.
+ */
+export function chanceCurve(
+  odds: BannerOdds,
+  start: OddsStart | readonly (OddsStart & { probability: number })[],
+  maxPulls: number,
+  copies = 1,
+): number[] {
   const want = Math.max(1, Math.floor(copies))
   const n = Math.max(0, Math.floor(maxPulls))
-  const hard = Math.max(1, Math.floor(odds.hardPity))
+  const hard = odds.hardPity
   const curve = new Array<number>(n + 1).fill(0)
-
-  // dist[(c * 2 + g) * hard + k] = probability of having c copies, guaranteed g,
-  // and k pulls since the last 5-star, without having succeeded yet.
-  const size = want * 2 * hard
-  let dist = new Float64Array(size)
-  let next = new Float64Array(size)
-  const idx = (c: number, g: number, k: number) => (c * 2 + g) * hard + k
-  dist[idx(0, start.guaranteed ? 1 : 0, Math.min(Math.max(0, Math.floor(start.pity)), hard - 1))] = 1
+  let live = new Float64Array(want * 2 * hard)
+  let next = new Float64Array(want * 2 * hard)
+  const starts = 'pity' in start ? [{ ...start, probability: 1 }] : start
+  for (const s of starts) {
+    live[(s.guaranteed ? hard : 0) + Math.min(Math.max(0, Math.floor(s.pity)), hard - 1)] += s.probability
+  }
 
   let success = 0
   for (let pull = 0; pull < n; pull++) {
-    next.fill(0)
-    for (let c = 0; c < want; c++) {
-      for (let g = 0; g < 2; g++) {
-        for (let k = 0; k < hard; k++) {
-          const p = dist[idx(c, g, k)]
-          if (p === 0) continue
-          const rate = fiveStarRate(odds, k + 1)
-          const win = g === 1 ? 1 : odds.featuredChance
-          // Featured 5-star
-          const hit = p * rate * win
-          if (c + 1 >= want) success += hit
-          else next[idx(c + 1, 0, 0)] += hit
-          // Off-target 5-star: next one is guaranteed
-          next[idx(c, 1, 0)] += p * rate * (1 - win)
-          // No 5-star
-          if (rate < 1) next[idx(c, g, k + 1)] += p * (1 - rate)
-        }
-      }
-    }
-    ;[dist, next] = [next, dist]
+    success += stepPulls(odds, live, next, want)
+    ;[live, next] = [next, live]
     // Snap floating-point dust so a certain outcome reads as 100%, not ">99%".
     curve[pull + 1] = success > 1 - 1e-9 ? 1 : Math.max(0, success)
   }

@@ -8,7 +8,7 @@ import { usePlannerStore } from '@/store/usePlannerStore'
 import { isSelectableBanner } from '@/utils/banners'
 import type { ChainStopResult, WishBannerType } from '@/types'
 import { VerdictTag } from './BannerCard'
-import { bannerName, bannerTypeLabel, featuredText, incomeBuckets, pullLedger, typicalPulls, verdictFor, worstCaseSteps, type SumRow } from './planModel'
+import { bannerName, bannerTypeLabel, featuredText, incomeBuckets, pityBeforeText, pullLedger, typicalPulls, verdictFor, worstCaseSteps, type SumRow } from './planModel'
 import { useModalFocus } from './useModalFocus'
 
 const BUCKET_SHADES = ['var(--color-accent-400)', 'var(--color-accent-600)', 'var(--color-accent-700)', 'var(--color-accent-800)']
@@ -19,15 +19,18 @@ const TYPES: { type: WishBannerType; label: string }[] = [
 ]
 
 function stateChip(r: ChainStopResult): string {
-  if (r.bannerType === 'character') return r.guaranteedBefore ? 'Guaranteed' : 'On 50/50'
-  return r.fatePointsBefore > 0 || r.guaranteedBefore ? 'Fate Point' : 'No Fate Point'
+  const [sure, not] = r.bannerType === 'character' ? ['Guaranteed', 'On 50/50'] : ['Fate Point', 'No Fate Point']
+  if (r.startStates.every((s) => s.guaranteed)) return sure
+  return r.guaranteedBefore > 0 ? `${sure}: ${formatChance(r.guaranteedBefore)} chance` : not
 }
 
 /** What each marker on the chance curve means, in one or two sentences. */
 function markerTip(key: string, n: number, chance: string, end: string, r: ChainStopResult): string {
   const loses = r.bannerType === 'character' ? 'loses the 50/50' : 'is the wrong item'
+  if (key === 'you' && r.budget !== undefined && n === r.budget) return `The most you'll spend here. With ${n} pulls your chance would be ${chance}${r.startVaries ? '; the big number also counts the cases where you have fewer' : ''}.`
+  if (key === 'you' && r.startVaries) return `The average number of pulls you'll have for this banner by ${end}. With exactly ${n} your chance would be ${chance}; the big number also counts the cases where you have more or fewer.`
   if (key === 'you') return `The pulls you'll have for this banner by ${end}. With ${n} pulls your chance is ${chance}.`
-  if (key === 'typ') return `The even-odds point: with ${n} pulls you'd get it about half the time, starting from pity ${r.pityBefore}.`
+  if (key === 'typ') return `The even-odds point: with ${n} pulls you'd get it about half the time, starting from ${r.startVaries ? 'wherever earlier banners leave your pity' : `pity ${r.pityBefore}`}.`
   return `Certain with ${n} pulls, even with the worst luck: every 5★ at hard pity, and every one that can go wrong ${loses}.`
 }
 
@@ -77,7 +80,9 @@ export function BannerSheet({ result: r, wallet, pitySource, onClose }: BannerSh
   const deleteChainStop = usePlannerStore((s) => s.deleteChainStop)
   const [editing, setEditing] = useState(false)
   const closeRef = useRef<HTMLButtonElement>(null)
-  const available = Math.max(0, r.availableAtEnd)
+  // What this banner may use: the pulls on hand, up to the budget.
+  const available = Math.max(0, r.spendable)
+  const youLabel = r.budget !== undefined && available === r.budget ? 'Budget' : r.startVaries ? 'Average' : 'You'
   // Follows "you" until the slider is moved.
   const [whatIfOverride, setWhatIf] = useState<number | null>(null)
 
@@ -89,11 +94,11 @@ export function BannerSheet({ result: r, wallet, pitySource, onClose }: BannerSh
   const curve = useMemo(
     () => chanceCurve(
       bannerOdds(config, r.bannerType),
-      { pity: r.pityBefore, guaranteed: r.guaranteedBefore || r.fatePointsBefore > 0 },
+      r.startStates,
       xMax,
       r.copies,
     ),
-    [config, r.bannerType, r.pityBefore, r.guaranteedBefore, r.fatePointsBefore, r.copies, xMax],
+    [config, r.bannerType, r.startStates, r.copies, xMax],
   )
   const typical = typicalPulls(curve)
   // Which marker's explanation is showing (hover, focus or tap).
@@ -119,7 +124,7 @@ export function BannerSheet({ result: r, wallet, pitySource, onClose }: BannerSh
   const area = `${line} L${W} ${H} L0 ${H} Z`
   const marks = [
     ...(typical !== null && typical > 1 ? [{ key: 'typ', n: typical, label: 'Typical', you: false }] : []),
-    { key: 'you', n: available, label: 'You', you: true },
+    { key: 'you', n: available, label: youLabel, you: true },
     { key: 'worst', n: r.pullsForGuarantee, label: 'Worst', you: false },
   ]
   // Keep marker labels from running off the right edge.
@@ -155,13 +160,13 @@ export function BannerSheet({ result: r, wallet, pitySource, onClose }: BannerSh
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <VerdictTag verdict={verdict} />
           <span className="text-sm text-neutral-300">
-            {r.pullsForGuarantee} pulls guarantee {thing}. You&apos;ll have {r.availableAtEnd} by {format(parseISO(r.phaseEndDate), 'MMM d')}.
+            {r.pullsForGuarantee} pulls always guarantee {thing}. You&apos;ll have {r.startVaries ? `${r.availableAtEnd} on average (usually ${r.availableAtEndLow}–${r.availableAtEndHigh})` : r.availableAtEnd} by {end}.
           </span>
         </div>
 
         <div className="relative mt-[22px]">
         <svg viewBox={`0 -24 ${W} 220`} className="block w-full overflow-visible" role="img"
-          aria-label={`Chance rises with pulls: ${formatChance(at(available))} at your ${available} pulls; certain at ${r.pullsForGuarantee}.`}>
+          aria-label={`Chance rises with pulls: ${formatChance(at(available))} at ${available} pulls (${youLabel.toLowerCase()}); certain at ${r.pullsForGuarantee}.`}>
           <defs>
             <linearGradient id="sheet-fill" x1="0" x2="0" y1="0" y2="1">
               <stop offset="0" stopColor="var(--color-accent-600)" stopOpacity={0.55} />
@@ -248,8 +253,9 @@ export function BannerSheet({ result: r, wallet, pitySource, onClose }: BannerSh
             className="h-11 w-full accent-[var(--color-accent)]"
           />
           <div className="flex flex-wrap gap-1.5">
-            <span className="tag tag-neutral h-8">Pity {r.pityBefore}</span>
+            <span className="tag tag-neutral h-8">{r.startVaries ? 'Median pity' : 'Pity'} {r.pityBefore}</span>
             <span className="tag tag-neutral h-8">{stateChip(r)}</span>
+            <span className="tag tag-neutral h-8">{r.budget === undefined ? 'No budget (all-in)' : `Budget ${r.budget}`}</span>
             <button type="button" className={clsx('tag tag-outline h-8 cursor-pointer', editing && 'bg-accent/15')} onClick={() => setEditing((v) => !v)} aria-expanded={editing}>
               Edit
             </button>
@@ -314,6 +320,22 @@ export function BannerSheet({ result: r, wallet, pitySource, onClose }: BannerSh
                   onClick={() => updateChainStop(r.stop.id, { copies: r.copies + 1 })}>+</button>
               </div>
             </div>
+            <label className="flex flex-col gap-1">
+              <span className="label">Budget: most pulls to spend here (optional)</span>
+              <input
+                type="number"
+                inputMode="numeric"
+                min={0}
+                step={1}
+                className="input-base"
+                value={r.budget ?? ''}
+                placeholder="No limit: go all-in"
+                onChange={(e) => {
+                  const n = Math.floor(Number(e.target.value))
+                  updateChainStop(r.stop.id, { budget: e.target.value === '' || !Number.isFinite(n) ? undefined : Math.max(0, n) })
+                }}
+              />
+            </label>
             <button type="button" className="btn-danger self-start" onClick={() => { deleteChainStop(r.stop.id); onClose() }}>
               <Trash aria-hidden /> Remove banner
             </button>
@@ -327,26 +349,27 @@ export function BannerSheet({ result: r, wallet, pitySource, onClose }: BannerSh
             <SumTable
               caption="Pulls by the end of this banner"
               rows={pullLedger(r, wallet)}
-              total={{ label: `By the end · ${end}`, pulls: Math.max(0, r.availableAtEnd) }}
+              total={{ label: `By the end · ${end}${r.startVaries ? ' (average)' : ''}`, pulls: Math.max(0, r.availableAtEnd) }}
             />
             <p className="mt-2 text-xs text-neutral-400">
-              {r.actualSpend > 0
-                ? `The plan spends ${r.actualSpend} here and carries ${Math.max(0, r.remainingAfter)} to the next banner.`
-                : 'Nothing is left for this banner, so nothing carries forward.'}
-              {` Pity ${r.pityBefore} at the start, ${r.pityAfter} after`}
-              {r.bannerType === 'character' && r.guaranteedAfter ? ' and guaranteed' : ''}
-              {' (worst case).'}
+              {r.successChance > 0
+                ? `The plan pulls until you have ${thing}${r.budget !== undefined ? ` or reach your budget of ${r.budget}` : ''}: on average it spends ${r.actualSpend} here and carries ${Math.max(0, r.remainingAfter)} to the next banner.`
+                : r.budget === 0
+                  ? 'Your budget is 0, so every pull carries forward.'
+                  : 'Nothing is left for this banner, so nothing carries forward.'}
+              {` Median pity after: ${r.pityAfter}`}
+              {r.guaranteedAfter > 0 ? `, with a ${formatChance(r.guaranteedAfter)} chance of holding a ${r.bannerType === 'character' ? '50/50 guarantee' : 'Fate Point'}` : ''}
+              .
             </p>
           </div>
 
           <div className="mt-2 rounded-lg p-3 shadow-sm">
             <p className="mb-1.5 text-xs text-neutral-400">
-              Starts at pity {r.pityBefore}
-              {r.bannerType === 'character' ? (r.guaranteedBefore ? ', guaranteed' : ' on a 50/50') : ''}
+              Starts at {pityBeforeText(r)} ({stateChip(r)})
               {pitySource
-                ? `, after ${pitySource.actualSpend} pulls on v${pitySource.patchVersion} P${pitySource.stop.phase}${bannerName(pitySource) ? ` · ${bannerName(pitySource)}` : ''}`
+                ? `, after an average of ${pitySource.actualSpend} pulls on v${pitySource.patchVersion} P${pitySource.stop.phase}${bannerName(pitySource) ? ` · ${bannerName(pitySource)}` : ''}`
                 : ', from your Wallet'}
-              . Worst case means every 5★ comes at hard pity and loses.
+              . Worst case means starting from the least helpful pity you could have, with every 5★ at hard pity and losing.
             </p>
             <SumTable
               caption="Worst case pulls for this banner"
@@ -354,9 +377,11 @@ export function BannerSheet({ result: r, wallet, pitySource, onClose }: BannerSh
               total={{ label: 'Worst case', pulls: r.pullsForGuarantee }}
             />
             <p className="mt-2 text-xs text-neutral-400">
-              {r.availableAtEnd >= r.pullsForGuarantee
-                ? `You'll have ${Math.max(0, r.availableAtEnd)}: covered, with ${r.availableAtEnd - r.pullsForGuarantee} to spare.`
-                : `You'll have ${Math.max(0, r.availableAtEnd)}: ${r.pullsForGuarantee - Math.max(0, r.availableAtEnd)} short of certain. The ${formatChance(r.successChance)} above is your real chance with those pulls.`}
+              {r.secured
+                ? `Covered${r.startVaries ? ' however earlier banners go' : ''}, with at least ${-r.worstShortfall} to spare.`
+                : r.budget !== undefined && r.budget < r.pullsForGuarantee
+                  ? `With your budget of ${r.budget} you could be ${r.worstShortfall} short of certain. Raise it to improve the ${formatChance(r.successChance)} above.`
+                  : `${r.startVaries ? 'If earlier banners go badly you could be' : 'You are'} ${r.worstShortfall} short of certain. The ${formatChance(r.successChance)} above ${r.startVaries ? 'counts every case, good and bad' : 'is your real chance with those pulls'}.`}
             </p>
           </div>
         </section>

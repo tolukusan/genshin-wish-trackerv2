@@ -11,7 +11,7 @@ Future banners and patch content are not announced ahead of time, so the planner
 1. **Data Entry**: enter your primogems, fates, starglitter and pity on each banner, and turn on Welkin or Battle Pass if you have them. This is the only required step.
 2. **Patches** (optional): the schedule is generated automatically. Every future patch starts as *Standard*; mark ones you expect to add a sub-area or new region, or to include Anniversary or Lantern Rite.
 3. **Next Character**: pick the banner you are saving for. You get pulls at banner start and end, your chance of success, and the worst-case pulls needed.
-4. **Roadmap**: add several banners in order. The planner spends what each needs, carries the rest forward, and tracks pity, 50/50 and Fate Points between them. Print or save it as a PDF.
+4. **Roadmap**: add several banners in order. The planner goes all-in on each (or up to a budget you set) until you have what you want, and carries every possible result (leftover pulls, pity, 50/50 and Fate Points) into the next with its probability. Print or save it as a PDF.
 5. **Settings**: income values and estimates are editable, plus two odds assumptions (50/50 win rate, starglitter refunds). Fixed game rules (pity, 160 primogems per fate, Battle Pass rewards) are shown but not editable. Export/Import JSON backs up your data.
 
 Data is saved in your browser only (localStorage).

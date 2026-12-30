@@ -33,11 +33,12 @@ const snapshotFor = (p = rich) => (iso: string) =>
   getRoadmapSnapshot({ player: p, config, patches, cutoff: iso, today }).totalPulls
 
 describe('verdictFor', () => {
-  it('reads Secured when the worst case is covered, whatever the chance', () => {
-    expect(verdictFor({ availableAtEnd: 180, pullsForGuarantee: 180, successChance: 0.2 })).toBe('secured')
+  it('reads Secured only from the secured flag, never from a high chance', () => {
+    expect(verdictFor({ secured: true, successChance: 0.2 })).toBe('secured')
   })
   it('splits the rest by chance: Very likely ≥ 90%, Likely ≥ 60%, Risky ≥ 30%, otherwise Short', () => {
-    const base = { availableAtEnd: 10, pullsForGuarantee: 180 }
+    const base = { secured: false }
+    expect(verdictFor({ ...base, successChance: 0.9999 })).toBe('very-likely')
     expect(verdictFor({ ...base, successChance: 0.99 })).toBe('very-likely')
     expect(verdictFor({ ...base, successChance: 0.9 })).toBe('very-likely')
     expect(verdictFor({ ...base, successChance: 0.64 })).toBe('likely')
@@ -174,16 +175,17 @@ describe('card text', () => {
     expect(bannerTypeLabel('chronicled', 2)).toBe('Chronicled ×2')
   })
 
-  it('shows spend and carry when the guarantee is covered, otherwise how far short all-in leaves you', () => {
+  it('shows average spend and carry, and says so when nothing is left', () => {
     const [r] = runChain({ player: rich, config, patches, today, chain: [stop('a', 'p73', 1, 'character')] })
-    expect(r.actualSpend).toBe(r.pullsForGuarantee)
-    expect(spendLine(r)).toBe(`Spend ${r.actualSpend} · carry ≈ ${r.remainingAfter} · pity ${r.pityAfter} after`)
+    expect(r.secured).toBe(true)
+    expect(r.actualSpend).toBeLessThan(r.pullsForGuarantee)
+    expect(spendLine(r)).toBe(`Avg spend ${r.actualSpend}, carry ${r.remainingAfter} · median pity 0`)
     const [poor] = runChain({ player, config, patches, today, chain: [stop('a', 'p73', 1, 'character')] })
-    expect(spendLine(poor)).toBe(`All ${poor.actualSpend} in · carry 0 · pity ${poor.pityAfter} after`)
-    // A second banner on the same phase gets nothing once the first has gone all-in.
-    const [, broke] = runChain({ player, config, patches, today, chain: [stop('a', 'p73', 1, 'character'), stop('b', 'p73', 1, 'weapon')] })
-    expect(broke.actualSpend).toBe(0)
-    expect(spendLine(broke)).toBe(`No pulls left · carry 0 · pity ${broke.pityAfter} after`)
+    expect(spendLine(poor)).toBe(`Avg spend ${poor.actualSpend}, carry ${poor.remainingAfter} · median pity ${poor.pityAfter}`)
+    const none = { ...config, commissionsIncluded: false, spiralAbyssEnabled: false, imaginariumTheatreEnabled: false, monthlyShopIncluded: false }
+    const [broke] = runChain({ player, config: none, patches: [patches[0]], today, chain: [stop('a', 'p72', 2, 'character')] })
+    expect(broke.availableAtEnd).toBe(0)
+    expect(spendLine(broke)).toBe('No pulls left for this banner')
   })
 
   it('titles banners by version and phase, with dates on the start and end rows', () => {
@@ -234,28 +236,28 @@ describe('how it adds up', () => {
 
   it('pulls: wallet + income − earlier spending = pulls by the end, for every banner', () => {
     for (const r of results) {
-      const rows = pullLedger(r, currentPulls(player))
+      const rows = pullLedger(r, currentPulls(player), today)
       expect(sum(rows.filter((row) => !row.subtotal))).toBe(r.availableAtEnd)
       // The start subtotal equals everything above it.
       const at = rows.findIndex((row) => row.subtotal)
       expect(rows[at].pulls).toBe(sum(rows.slice(0, at)))
       expect(rows[at].pulls).toBe(r.availableAtStart)
     }
-    expect(pullLedger(results[0], currentPulls(player)).some((row) => row.label === 'Spent on earlier banners')).toBe(false)
-    expect(pullLedger(results[1], currentPulls(player))).toContainEqual({ label: 'Spent on earlier banners', pulls: -results[0].actualSpend })
+    expect(pullLedger(results[0], currentPulls(player), today).some((row) => row.label === 'Spent on earlier banners')).toBe(false)
+    expect(pullLedger(results[1], currentPulls(player), today)).toContainEqual({ label: 'Spent on earlier banners', detail: 'average', pulls: -results[0].actualSpend })
   })
 
   it('worst case steps add up to the worst case, for every banner', () => {
     for (const r of results) expect(sum(worstCaseSteps(r))).toBe(r.pullsForGuarantee)
     const second = results[1]
-    // After an all-in first banner, the second starts from the carried pity on a 50/50.
+    // The least helpful start is right after a win: pity 0 on a 50/50.
     expect(worstCaseSteps(second).map((row) => row.label)).toEqual(['Next 5★', 'If it loses the 50/50'])
-    expect(worstCaseSteps(second)[0].pulls).toBe(90 - second.pityBefore)
+    expect(worstCaseSteps(second)[0].pulls).toBe(90)
   })
 
   it('a guaranteed start has no lost-50/50 step', () => {
     const [r] = runChain({ player: { ...player, characterBannerGuaranteed: true }, config, patches, today, chain: [stop('a', 'p73', 1, 'character')] })
-    expect(r.guaranteedBefore).toBe(true)
+    expect(r.guaranteedBefore).toBe(1)
     expect(worstCaseSteps(r).map((row) => row.label)).toEqual(['Next 5★'])
   })
 
@@ -268,10 +270,12 @@ describe('how it adds up', () => {
   it('card rows show pulls and pity at the start, and pulls against the worst case at the end', () => {
     const r = results[1]
     const rows = pullsRows(r, today)
-    expect(rows.start.text).toBe(`${r.availableAtStart} pulls · pity ${r.pityBefore}`)
-    expect(rows.end.text).toBe(`${r.availableAtEnd} pulls · worst case ${r.pullsForGuarantee}`)
+    expect(rows.start.text).toBe(`avg ${Math.max(0, r.availableAtStart)} · median pity ${r.pityBefore}`)
+    expect(rows.end.text).toBe(`avg ${r.availableAtEnd} · worst case ${r.pullsForGuarantee}`)
+    // The first banner's start is known, so it isn't labelled as an average.
+    expect(pullsRows(results[0], today).start.text).toBe(`${results[0].availableAtStart} pulls · pity 0`)
     // The pity the first banner leaves behind is where the second starts.
-    expect(spendLine(results[0])).toContain(`pity ${results[0].pityAfter} after`)
+    expect(spendLine(results[0])).toContain(`median pity ${results[0].pityAfter}`)
     expect(results[1].pityBefore).toBe(results[0].pityAfter)
   })
 })

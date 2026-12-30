@@ -41,7 +41,7 @@ interface RiverTimelineProps {
 }
 
 /**
- * Mobile Plan (1b): the pull balance drawn as a stream down the left edge. It
+ * Mobile Plan (1b): the average pull balance drawn as a stream down the left edge. It
  * widens as income arrives and narrows at each banner the plan spends on.
  */
 export function RiverTimeline({ groups, results, snapshot, wallet, today, onOpen, onAdd }: RiverTimelineProps) {

@@ -105,17 +105,17 @@ export const GUIDE: GuideTopic[] = [
     body: [
       'Worst case: every 5★ arrives at hard pity and you lose every 50/50 you can lose. If you have that many pulls, you are certain to get what you want. Starting from 0 pity on a 50/50 that is 180 pulls for a character.',
       'Chance of success: the probability of getting it with the pulls you will actually have, using the published rates, the soft-pity model and the 50/50 win rate setting. Most players get their character well before the worst case.',
-      'On the Plan, each banner\'s chance is for the pulls the plan spends on it: everything available by its end, up to the guarantee, after earlier banners have taken theirs.',
+      'On the Plan, each banner\'s chance is for the pulls the plan spends on it: everything available by its end, after earlier banners have taken theirs. Earlier banners can go many ways, so the chance is weighted over all of them. "Secured" appears only when every one of those ways gets it.',
     ],
   },
   {
     id: 'roadmap',
     title: 'How the Plan spends pulls',
-    summary: 'Each banner goes all-in up to its guarantee: it spends every pull you have by its end, but never more than the worst case needs. Anything left carries forward.',
+    summary: 'Each banner goes all-in, or up to a budget you set, and stops once you have what you wanted. Anything left carries forward.',
     body: [
-      'Banners are planned in date order. For each one, the planner spends the pulls needed to guarantee everything you asked for (worst case) if you have them, and carries the rest forward. If you don\'t have enough for the guarantee, it spends everything you have on it, and the next banner starts from new income only.',
-      'The chance shown on each banner is for exactly the pulls it spends, so two banners never count the same pulls. To save pulls for a later banner, remove or move the earlier one, or use the "What if I had" slider to see what fewer pulls would give you.',
-      'The pity and 50/50 or Fate Point state after each banner carries into the next banner of the same kind, assuming the worst case.',
+      'Banners are planned in date order. For each one, the planner keeps pulling until you have everything you asked for, then carries the rest forward. If you never get it, every pull you have by the banner\'s end (or your budget for it) is spent, and the next banner starts from new income only.',
+      'Each banner only counts pulls the earlier ones left, so two banners never count the same pulls. To save pulls for a later banner, tap the earlier one, choose Edit and set a budget: the most pulls to spend there. You can also use the "What if I had" slider to see what fewer pulls would give you.',
+      'Pity, the 50/50 or Fate Point state and leftover pulls all depend on luck, so the planner follows every possible result of each banner, with its probability, into the next one. Pull counts marked "avg" are averages over those results, and "median pity" is the middle one: half the time your pity is at or below it.',
     ],
   },
   {

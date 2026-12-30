@@ -18,7 +18,7 @@ function shorten(text: string, max: number): string {
 
 const H = 200 // plot height; labels sit above (to -30) and below (to 220)
 
-/** Desktop Plan (1b): projected pull balance over time, with each planned banner as a band. */
+/** Desktop Plan (1b): average projected pull balance over time, with each planned banner as a band. */
 export function BalanceChart({ series, results, start, end, onOpen }: BalanceChartProps) {
   const [ref, width] = useElementWidth<HTMLDivElement>(1100)
   const t0 = parseISO(start)
@@ -44,7 +44,7 @@ export function BalanceChart({ series, results, start, end, onOpen }: BalanceCha
     ticks.push({ x: x(format(m, 'yyyy-MM-dd')), t: format(m, 'MMM') })
   }
 
-  const summary = results.map((r) => `v${r.patchVersion} phase ${r.stop.phase}: ${r.availableAtEnd} pulls by end`).join('; ')
+  const summary = results.map((r) => `v${r.patchVersion} phase ${r.stop.phase}: ${r.availableAtEnd} pulls by end on average`).join('; ')
 
   return (
     <div ref={ref} className="w-full">
@@ -54,7 +54,7 @@ export function BalanceChart({ series, results, start, end, onOpen }: BalanceCha
         height={250}
         className="block overflow-visible"
         role="img"
-        aria-label={`Projected pull balance from ${format(t0, 'MMM d')} to ${format(parseISO(end), 'MMM d')}. ${summary}`}
+        aria-label={`Average projected pull balance from ${format(t0, 'MMM d')} to ${format(parseISO(end), 'MMM d')}. ${summary}`}
       >
         <defs>
           <linearGradient id="balance-fill" x1="0" x2="0" y1="0" y2="1">

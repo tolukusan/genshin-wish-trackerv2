@@ -6,29 +6,27 @@ describe('runChain', () => {
   const today = new Date('2026-12-01T09:00:00')
   const rich = { ...player, intertwinedFates: 1000 }
 
-  it('alternates the character guarantee across stops', () => {
+  it('uses a character guarantee once, then every later banner is a 50/50', () => {
     const chain = ['p73', 'p74', 'p75'].map((p, i) => stop(`s${i}`, p, 1, 'character'))
     const r = runChain({ player: { ...rich, characterBannerGuaranteed: true }, config, patches, chain, today })
-    expect(r.map((x) => x.actualSpend)).toEqual([90, 180, 180])
-    expect(r.map((x) => x.guaranteedAfter)).toEqual([false, false, false])
+    expect(r.map((x) => x.pullsForGuarantee)).toEqual([90, 180, 180])
+    expect(r.map((x) => x.guaranteedAfter)).toEqual([0, 0, 0])
   })
 
   it('consumes a chronicled Fate Point instead of keeping it forever', () => {
     // Player holds a Fate Point for the chronicled banner running today (v7.2 P2).
     const chain = [stop('a', 'p72', 2, 'chronicled'), stop('b', 'p72', 2, 'chronicled')]
     const r = runChain({ player: { ...rich, chronicleBannerFatePoints: 1 }, config, patches, chain, today })
-    expect(r[0].fatePointsBefore).toBe(1)
-    expect(r[0].actualSpend).toBe(90)
-    expect(r[1].fatePointsBefore).toBe(0)
-    expect(r[1].actualSpend).toBe(180)
+    expect(r.map((x) => x.guaranteedBefore)).toEqual([1, 0])
+    expect(r.map((x) => x.pullsForGuarantee)).toEqual([90, 180])
   })
 
   it('expires chronicled Fate Points when the Chronicled Wish ends', () => {
     // A Fate Point held today does not carry into a later patch's Chronicled Wish.
     const chain = [stop('a', 'p74', 1, 'chronicled')]
     const r = runChain({ player: { ...rich, chronicleBannerFatePoints: 1 }, config, patches, chain, today })
-    expect(r[0].fatePointsBefore).toBe(0)
-    expect(r[0].actualSpend).toBe(180)
+    expect(r[0].guaranteedBefore).toBe(0)
+    expect(r[0].pullsForGuarantee).toBe(180)
   })
 
   it('keeps a Fate Point earned earlier in the same Chronicled Wish, and keeps pity across events', () => {
@@ -38,46 +36,34 @@ describe('runChain', () => {
       stop('c', 'p75', 1, 'chronicled'),
     ]
     const r = runChain({ player: { ...player, chronicleBannerPity: 10 }, config, patches, chain, today })
-    // Stop a reaches the next 5-star (80 pulls) but not the 170-pull guarantee, so it
-    // goes all-in; worst case that 5-star is off-target and earns a Fate Point.
-    expect(r[0].availableAtEnd).toBeGreaterThanOrEqual(80)
-    expect(r[0].availableAtEnd).toBeLessThan(170)
-    expect(r[0].actualSpend).toBe(r[0].availableAtEnd)
-    expect(r[0].fatePointsAfter).toBe(1)
-    // Stop b: same event, so the Fate Point still applies.
-    expect(r[1].fatePointsBefore).toBe(1)
-    // Stop c: next event, Fate Point expired but pity carries.
-    expect(r[2].fatePointsBefore).toBe(0)
+    expect(r[0].guaranteedAfter).toBeGreaterThan(0)
+    // Stop b: same event, so an earned Fate Point still applies.
+    expect(r[1].guaranteedBefore).toBeCloseTo(r[0].guaranteedAfter, 9)
+    // Stop c: next event, Fate Points expired but pity carries.
+    expect(r[1].guaranteedAfter).toBeGreaterThan(0)
+    expect(r[2].guaranteedBefore).toBe(0)
     expect(r[2].pityBefore).toBe(r[1].pityAfter)
+    expect(r[2].startStates.some((s) => s.pity > 0)).toBe(true)
   })
 
   it('weapon: a lost 5-star earns a Fate Point that secures the next one', () => {
     const chain = [stop('a', 'p73', 1, 'weapon', 2)]
     const r = runChain({ player: rich, config, patches, chain, today })
     // 2 copies worst case: lose, win, lose, win = 4 × 80.
-    expect(r[0].actualSpend).toBe(320)
-    expect(r[0].fatePointsAfter).toBe(0)
+    expect(r[0].pullsForGuarantee).toBe(320)
+    expect(r[0].secured).toBe(true)
+    expect(r[0].guaranteedAfter).toBe(0)
   })
 
-  it('goes all-in up to the guarantee and never spends more than it has', () => {
+  it('goes all-in, stops once it has the character, and never spends more than it has', () => {
     const chain = [stop('a', 'p73', 1, 'character')]
     const [poor] = runChain({ player, config, patches, chain, today })
     expect(poor.availableAtEnd).toBeLessThan(poor.pullsForGuarantee)
-    expect(poor.actualSpend).toBe(poor.availableAtEnd)
-    expect(poor.remainingAfter).toBe(0)
+    expect(poor.actualSpend).toBeLessThanOrEqual(poor.availableAtEnd)
+    expect(poor.remainingAfter).toBe(poor.availableAtEnd - poor.actualSpend)
     const [lots] = runChain({ player: rich, config, patches, chain, today })
-    expect(lots.actualSpend).toBe(lots.pullsForGuarantee)
-  })
-
-  it('subtracts an all-in spend even when it cannot reach a 5-star', () => {
-    const chain = [stop('a', 'p73', 1, 'character'), stop('b', 'p73', 1, 'weapon')]
-    const [first, second] = runChain({ player, config, patches, chain, today })
-    expect(first.canAfford).toBe(false)
-    expect(first.actualSpend).toBe(first.availableAtEnd)
-    expect(second.availableAtEnd).toBe(0)
-    expect(second.actualSpend).toBe(0)
-    // Pity still rises by the pulls spent, with no 5-star in the worst case.
-    expect(first.pityAfter).toBe(first.actualSpend)
+    expect(lots.actualSpend).toBeGreaterThan(0)
+    expect(lots.actualSpend).toBeLessThan(lots.pullsForGuarantee)
   })
 
   it('does not let two banners on the same phase count the same pulls', () => {
@@ -86,9 +72,9 @@ describe('runChain', () => {
     const [first, second] = runChain({ player: some, config, patches, chain, today })
     expect(second.availableAtEnd).toBe(first.availableAtEnd - first.actualSpend)
     expect(first.actualSpend + second.actualSpend).toBeLessThanOrEqual(first.availableAtEnd)
-    // The weapon only sees what the character banner left, so its chance is lower than if it were alone.
+    // The weapon only sees what the character banner left, and nothing at all if that one was missed.
     const [alone] = runChain({ player: some, config, patches, chain: [stop('b', 'p73', 1, 'weapon')], today })
-    expect(second.successChance).toBeLessThan(alone.successChance)
+    expect(second.successChance).toBeLessThan(alone.successChance * first.successChance)
   })
 
   it('reports a chance of success for every stop', () => {
