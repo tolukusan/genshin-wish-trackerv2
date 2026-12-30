@@ -14,6 +14,8 @@ import { usePlanData } from '@/features/plan/usePlanData'
 
 type Adding = { patchId: string; phase: 1 | 2 } | 'free' | null
 
+const PLAN_NOTE = 'Banners are planned in date order. Each one goes all-in, or up to the budget you set, and stops once you have what you want, so what is left for the next depends on luck: “avg” and “median” are taken over every way the earlier banners can go, and each % counts them all.'
+
 export function Plan() {
   const setNav = usePlannerStore((s) => s.setNav)
   const characterPity = usePlannerStore((s) => s.player.characterBannerPity)
@@ -65,6 +67,7 @@ export function Plan() {
           onOpen={setOpenId}
           onAdd={(patchId, phase) => setAdding({ patchId, phase })}
         />
+        {results.length > 0 && <p className="px-4 pb-4 pt-3 text-xs text-neutral-500">{PLAN_NOTE}</p>}
       </div>
 
       {/* ── Desktop: balance chart + banner cards ──────────────────────── */}
@@ -93,7 +96,7 @@ export function Plan() {
 
         <section className="mt-7" aria-labelledby="balance-h">
           <div className="mb-2 flex justify-between text-xs text-neutral-400">
-            <span id="balance-h">Projected pull balance</span>
+            <span id="balance-h">Average projected pull balance</span>
             <span>estimate · based on your patch guesses</span>
           </div>
           <BalanceChart series={series} results={results} start={todayIso} end={chartEnd} onOpen={setOpenId} />
@@ -119,8 +122,8 @@ export function Plan() {
             </ul>
           )}
           {results.length > 0 && (
-            <p className="mt-4 text-xs text-neutral-500">
-              Banners are planned in date order; pity and leftover pulls carry into the next one.
+            <p className="mt-4 max-w-3xl text-xs text-neutral-500">
+              {PLAN_NOTE}
               {groups.length > 0 && ` Showing through v${groups.at(-1)!.patch.version}, ending ${format(parseISO(chartEnd), 'MMM d')}.`}
             </p>
           )}

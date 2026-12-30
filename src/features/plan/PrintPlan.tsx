@@ -1,7 +1,7 @@
 import { format, parseISO } from 'date-fns'
 import { formatChance } from '@/engine/probability'
 import type { ChainStopResult } from '@/types'
-import { bannerName, bannerTypeLabel, VERDICT_LABEL, verdictFor } from './planModel'
+import { bannerName, bannerTypeLabel, budgetText, VERDICT_LABEL, verdictFor } from './planModel'
 
 interface PrintPlanProps {
   results: ChainStopResult[]
@@ -31,7 +31,7 @@ export function PrintPlan({ results, wallet, characterPity, today }: PrintPlanPr
         <table className="mt-5 w-full border-collapse text-[12px]">
           <thead>
             <tr>
-              {['Banner', 'Kind', 'Pulls by end', 'Worst case', 'Chance', 'Outlook', 'Spend', 'Carry forward'].map((h) => (
+              {['Banner', 'Kind', 'Avg pulls by end', 'Worst case', 'Chance', 'Outlook', 'Avg spend', 'Avg carry forward'].map((h) => (
                 <th key={h} className={`${cell} font-semibold`}>{h}</th>
               ))}
             </tr>
@@ -45,7 +45,7 @@ export function PrintPlan({ results, wallet, characterPity, today }: PrintPlanPr
                   {format(parseISO(r.phaseDate), 'MMM d')}–{format(parseISO(r.phaseEndDate), 'MMM d, yyyy')}
                   {bannerName(r) ? <><br />{bannerName(r)}</> : null}
                 </td>
-                <td className={cell}>{bannerTypeLabel(r.bannerType, r.copies)}</td>
+                <td className={cell}>{bannerTypeLabel(r.bannerType, r.copies)}{budgetText(r)}</td>
                 <td className={cell}>{r.availableAtEnd}</td>
                 <td className={cell}>{r.pullsForGuarantee}</td>
                 <td className={`${cell} font-semibold`}>{formatChance(r.successChance)}</td>
@@ -59,8 +59,8 @@ export function PrintPlan({ results, wallet, characterPity, today }: PrintPlanPr
       )}
 
       <p className="mt-4 text-[11px]">
-        Estimates based on your patch guesses. Banners are planned in date order; pity and leftover pulls carry into the next one.
-        “Chance” assumes every pull available by the banner’s end goes into it; “worst case” is the pulls that guarantee it.
+        Estimates based on your patch guesses. Banners are planned in date order. Each goes all-in, or up to its budget (“max”), and stops once you have what you want; averages and chances cover every way the earlier banners can go.
+        “Worst case” is the pulls that guarantee a banner from its least helpful start.
       </p>
     </div>
   )

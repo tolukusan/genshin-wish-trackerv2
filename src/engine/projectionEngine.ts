@@ -4,7 +4,11 @@ import type {
   ForecastSnapshot, BreakdownItem,
   ChainStop, ChainStopResult, PatchModifier, PatchType, WishBannerType,
 } from '@/types'
-import { bannerOdds, chanceOfSuccess } from './probability'
+import { bannerOdds } from './probability'
+import {
+  averageSpent, expireGuarantee, forgetState, limitSize, percentile, playBanner, pullsToGuarantee,
+  spentOf, startingDistribution, statesOf, worstShortfall, type PityState,
+} from './chainDistribution'
 import { GAME_RULES } from './gameRules'
 
 function getPatchRewardDrivers(patch: Patch): { baseType: PatchType; modifiers: PatchModifier[] } {
@@ -224,13 +228,8 @@ export function getRoadmapSnapshot(input: {
 // ── Chain Planner (Roadmap) ───────────────────────────────────────────────────
 // Each stop uses computeRoadmapSnapshot(today → stop.phaseStart), the lump per-patch
 // estimate rather than the granular short-term engine.
-// A running deficit tracks cumulative pulls spent at prior stops.
-
-interface ChainPityState {
-  pity: number
-  guaranteed: boolean
-  fatePoints: number
-}
+// What earlier banners leave behind is a probability distribution (see
+// chainDistribution.ts), not one assumed result.
 
 function bannerTypeFor(stop: ChainStop): WishBannerType {
   return stop.bannerType ?? 'character'
@@ -240,71 +239,20 @@ function bannerCopiesFor(stop: ChainStop): number {
   return Math.max(1, Math.min(7, stop.copies ?? 1))
 }
 
-function bannerPityState(player: PlayerState, type: WishBannerType): ChainPityState {
-  if (type === 'weapon') {
-    return { pity: player.weaponBannerPity, guaranteed: false, fatePoints: player.weaponBannerFatePoints }
-  }
-  if (type === 'chronicled') {
-    return {
-      pity: player.chronicleBannerPity,
-      guaranteed: false,
-      fatePoints: player.chronicleBannerFatePoints ?? 0,
-    }
-  }
-  return { pity: player.characterBannerPity, guaranteed: player.characterBannerGuaranteed, fatePoints: 0 }
+/** Most pulls to spend on a stop. Unset or unusable (hand-edited saves) means all-in. */
+function bannerBudgetFor(stop: ChainStop): number | undefined {
+  const { budget } = stop
+  return typeof budget === 'number' && Number.isFinite(budget) && budget >= 0 ? Math.floor(budget) : undefined
 }
 
-function bannerHardPity(type: WishBannerType): number {
-  return GAME_RULES.hardPity[type]
-}
-
-// A roadmap stop spends only at a meaningful 5-star milestone. This prevents
-// an unaffordable 180-pull guarantee from consuming/carrying every pull when
-// the player has enough to reach the next 5-star (for example, 117 available
-// with an 80-pull hard pity spends 80 and carries 37).
-function bannerThresholds(
-  type: WishBannerType,
-  copies: number,
-  state: ChainPityState,
-): { nextFiveStar: number; targetGuarantee: number } {
-  const hard = bannerHardPity(type)
-  const nextFiveStar = Math.max(1, hard - state.pity)
-  const nextFeatured = state.guaranteed || ((type === 'weapon' || type === 'chronicled') && state.fatePoints > 0)
-    ? nextFiveStar
-    : nextFiveStar + hard
-  const extraCopies = Math.max(0, copies - 1)
+function walletPityStates(player: PlayerState): Record<WishBannerType, PityState> {
+  const clamp = (pity: number, type: WishBannerType) =>
+    Math.min(GAME_RULES.hardPity[type] - 1, Math.max(0, Math.floor(pity || 0)))
   return {
-    nextFiveStar,
-    targetGuarantee: nextFeatured + extraCopies * 2 * hard,
+    character: { pity: clamp(player.characterBannerPity, 'character'), guaranteed: player.characterBannerGuaranteed },
+    weapon: { pity: clamp(player.weaponBannerPity, 'weapon'), guaranteed: player.weaponBannerFatePoints > 0 },
+    chronicled: { pity: clamp(player.chronicleBannerPity, 'chronicled'), guaranteed: (player.chronicleBannerFatePoints ?? 0) > 0 },
   }
-}
-
-function applyChainSpend(
-  type: WishBannerType,
-  state: ChainPityState,
-  spend: number,
-): ChainPityState {
-  const hard = bannerHardPity(type)
-  const pity = state.pity
-  let guaranteed = state.guaranteed
-  let fatePoints = state.fatePoints
-  let remaining = pity + spend
-
-  while (remaining >= hard) {
-    remaining -= hard
-    if (type === 'weapon' || type === 'chronicled') {
-      // One Fate Point (or the chronicled "guaranteed" flag) secures the chosen
-      // item on the next 5-star, which consumes it. Otherwise assume the worst
-      // case: the 5-star is off-target and earns a Fate Point.
-      const secured = guaranteed || fatePoints > 0
-      guaranteed = false
-      fatePoints = secured ? 0 : 1
-    } else {
-      guaranteed = !guaranteed
-    }
-  }
-
-  return { pity: remaining, guaranteed, fatePoints }
 }
 
 export function runChain(input: {
@@ -313,18 +261,14 @@ export function runChain(input: {
   patches: Patch[]
   chain: ChainStop[]
   today?: Date
+  /** Detail kept between banners; only tests change it. */
+  maxOutcomes?: number
 }): ChainStopResult[] {
   const { player, config, patches, chain } = input
   const today = startOfDay(input.today ?? new Date())
 
   const results: ChainStopResult[] = []
-  let deficit = 0
-
-  const pityCarry: Record<WishBannerType, ChainPityState> = {
-    character: bannerPityState(player, 'character'),
-    weapon: bannerPityState(player, 'weapon'),
-    chronicled: bannerPityState(player, 'chronicled'),
-  }
+  let dist = startingDistribution(walletPityStates(player))
 
   // Chronicled Fate Points expire when a Chronicled Wish ends (pity carries over).
   // The player's current Fate Point belongs to the phase running today.
@@ -336,7 +280,7 @@ export function runChain(input: {
     }
   }
 
-  for (const stop of chain) {
+  for (const [index, stop] of chain.entries()) {
     const patch = patches.find((p) => p.id === stop.patchId)
     if (!patch) continue
     const ph = patch.phases.find((p) => p.phase === stop.phase)
@@ -345,7 +289,7 @@ export function runChain(input: {
     if (bannerTypeFor(stop) === 'chronicled') {
       const key = phaseKey(stop.patchId, stop.phase)
       if (key !== chronicledPhase) {
-        pityCarry.chronicled = { ...pityCarry.chronicled, guaranteed: false, fatePoints: 0 }
+        dist = expireGuarantee(dist, 'chronicled')
         chronicledPhase = key
       }
     }
@@ -357,30 +301,41 @@ export function runChain(input: {
 
     const type = bannerTypeFor(stop)
     const copies = bannerCopiesFor(stop)
-    const stateBefore = { ...pityCarry[type] }
-    const thresholds = bannerThresholds(type, copies, stateBefore)
+    const hard = GAME_RULES.hardPity[type]
 
     const snapStart = computeRoadmapSnapshot(player, config, patches, phaseDate, today, false)
     const snapEnd = computeRoadmapSnapshot(player, config, patches, phaseEnd, today)
+    const total = snapEnd.totalPulls
 
-    const availableAtStart = snapStart.totalPulls - deficit
-    const availableAtEnd = snapEnd.totalPulls - deficit
+    // Pull until every copy is in hand: spend up to every pull available by the
+    // banner's end, or up to the budget if one is set. Later banners start from what each outcome really has
+    // left, so two banners can never both count the same pulls.
+    const before = dist
+    const budget = bannerBudgetFor(stop)
+    const { after, missChance } = playBanner(before, type, bannerOdds(config, type), copies, total, budget)
 
-    // All-in up to the guarantee: spend every pull available by the banner's
-    // end, but never more than the worst case needs. The chance below is
-    // computed on this same spend, and later banners only get what is left, so
-    // two banners can never both count the same pulls.
-    const plannedSpend = Math.max(0, Math.min(availableAtEnd, thresholds.targetGuarantee))
-    const actualSpend = plannedSpend
-    const canAfford = availableAtEnd >= thresholds.nextFiveStar
+    const startStates = statesOf(before, type)
+    const endStates = statesOf(after, type)
+    const chanceGuaranteed = (states: typeof startStates) =>
+      states.reduce((sum, s) => sum + (s.guaranteed ? s.probability : 0), 0)
+    const spentAlready = spentOf(before)
+    const pullsLeft = (s: { spent: number }) => Math.max(0, total - s.spent)
 
-    const spentBefore = deficit
-    if (actualSpend > 0) {
-      deficit += actualSpend
-      pityCarry[type] = applyChainSpend(type, stateBefore, actualSpend)
-    }
+    // Worst cases look at every reachable outcome, however unlikely.
+    const worstStart = startStates.reduce((worst, s) =>
+      pullsToGuarantee(type, s, copies) > pullsToGuarantee(type, worst, copies) ? s : worst)
+    const shortfall = worstShortfall(before, type, copies, total, budget)
+    const secured = shortfall <= 0
 
-    const stateAfter = { ...pityCarry[type] }
+    // Averages, rounded as running totals so the rows shown always add up.
+    const spentBefore = Math.round(averageSpent(before))
+    const actualSpend = Math.round(averageSpent(after)) - spentBefore
+    const availableAtStart = snapStart.totalPulls - spentBefore
+    const availableAtEnd = total - spentBefore
+
+    // Only keep the state of banner kinds that a later banner still needs.
+    const later = new Set(chain.slice(index + 1).map(bannerTypeFor))
+    dist = limitSize(later.has(type) ? after : forgetState(after, type), input.maxOutcomes)
 
     results.push({
       stop,
@@ -392,28 +347,30 @@ export function runChain(input: {
       featured: ph.featuredCharacters.map((n) => n.trim()).filter(Boolean),
       daysToStop,
       daysToEnd,
-      pullsToSpend: plannedSpend,
-      pullsToNextFiveStar: thresholds.nextFiveStar,
-      pullsForGuarantee: thresholds.targetGuarantee,
+      pullsToNextFiveStar: Math.max(1, hard - worstStart.pity),
+      pullsForGuarantee: pullsToGuarantee(type, worstStart, copies),
+      worstStart: { pity: worstStart.pity, guaranteed: worstStart.guaranteed },
+      worstShortfall: shortfall,
+      secured,
       spentBefore,
       availableAtStart,
       rewardsDuringBanner: Math.max(0, availableAtEnd - availableAtStart),
       availableAtEnd,
+      budget,
+      spendable: Math.round(spentAlready.reduce((sum, s) =>
+        sum + s.probability * Math.min(budget ?? Infinity, pullsLeft(s)), 0)),
+      availableAtEndLow: percentile(spentAlready, pullsLeft, 0.1),
+      availableAtEndHigh: percentile(spentAlready, pullsLeft, 0.9),
       actualSpend,
-      canAfford,
       remainingAfter: availableAtEnd - actualSpend,
-      pityBefore: stateBefore.pity,
-      guaranteedBefore: stateBefore.guaranteed,
-      fatePointsBefore: stateBefore.fatePoints,
-      pityAfter: stateAfter.pity,
-      guaranteedAfter: stateAfter.guaranteed,
-      fatePointsAfter: stateAfter.fatePoints,
-      successChance: chanceOfSuccess(
-        bannerOdds(config, type),
-        { pity: stateBefore.pity, guaranteed: stateBefore.guaranteed || stateBefore.fatePoints > 0 },
-        actualSpend,
-        copies,
-      ),
+      startStates,
+      startVaries: before.size > 1,
+      pityBefore: percentile(startStates, (s) => s.pity, 0.5),
+      guaranteedBefore: chanceGuaranteed(startStates),
+      pityAfter: percentile(endStates, (s) => s.pity, 0.5),
+      guaranteedAfter: chanceGuaranteed(endStates),
+      // 100% is reserved for a banner every outcome can guarantee.
+      successChance: secured ? 1 : Math.min(1 - 1e-9, Math.max(0, 1 - missChance)),
     })
   }
 

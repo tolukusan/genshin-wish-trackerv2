@@ -135,6 +135,7 @@ export interface ChainStop {
   label: string
   bannerType?: WishBannerType
   copies?: number // character copies or desired 5-star items; 1 = one copy
+  budget?: number // most pulls to spend on this banner; unset = all-in
   /** @deprecated Legacy saved plans may still contain this field. */
   pullsToSpend?: number
 }
@@ -151,23 +152,30 @@ export interface ChainStopResult {
   featured: string[]        // names from Settings → Featured Characters for this phase (labels only)
   daysToStop: number
   daysToEnd: number
-  pullsToSpend: number      // computed pity milestone; retained as a result field for compatibility
-  pullsToNextFiveStar: number // worst case pulls to reach the next 5-star from pityBefore
-  pullsForGuarantee: number   // worst case pulls to secure every wanted copy from pityBefore
-  spentBefore: number       // pulls the plan spent on earlier banners (already taken out of the figures below)
-  availableAtStart: number  // pulls on hand when banner opens (after prior spending)
+  // Earlier banners can go many ways. Pull counts below are averages over every
+  // way, pity is the median, and "worst" fields cover every reachable case.
+  pullsToNextFiveStar: number // worst case pulls to reach the next 5-star from worstStart
+  pullsForGuarantee: number   // worst case pulls to secure every wanted copy from worstStart
+  worstStart: { pity: number; guaranteed: boolean } // reachable start state that needs the most pulls
+  worstShortfall: number      // most pulls any reachable case is short of its own guarantee; zero or less = none is short
+  secured: boolean            // every reachable case gets every copy
+  spentBefore: number       // average pulls spent on earlier banners (already taken out of the figures below)
+  availableAtStart: number  // average pulls on hand when the banner opens (after prior spending)
   rewardsDuringBanner: number // estimated pulls earned during this banner phase
-  availableAtEnd: number    // pulls on hand at banner end (after prior spending)
-  actualSpend: number       // all-in up to the guarantee: min(availableAtEnd, pullsForGuarantee)
-  canAfford: boolean        // availableAtEnd reaches at least the next 5-star (worst case)
-  remainingAfter: number    // availableAtEnd - actualSpend (always >= 0)
-  pityBefore: number
-  guaranteedBefore: boolean
-  fatePointsBefore: number
-  pityAfter: number
-  guaranteedAfter: boolean
-  fatePointsAfter: number
-  successChance: number     // chance of getting all copies with actualSpend pulls
+  availableAtEnd: number    // average pulls on hand at the banner's end, if none were spent on it
+  budget?: number           // most pulls to spend here; undefined = all-in
+  spendable: number         // average pulls this banner may use: what is on hand, up to the budget
+  availableAtEndLow: number  // 10th percentile of the same
+  availableAtEndHigh: number // 90th percentile of the same
+  actualSpend: number       // average pulls spent here: all-in or up to the budget, stopping once every copy is in hand
+  remainingAfter: number    // availableAtEnd - actualSpend: average pulls carried forward
+  startStates: { pity: number; guaranteed: boolean; probability: number }[]
+  startVaries: boolean      // false when the start is known exactly (no earlier banner has spent pulls)
+  pityBefore: number        // median
+  guaranteedBefore: number  // chance of starting with a 50/50 guarantee or Fate Point
+  pityAfter: number         // median
+  guaranteedAfter: number   // chance of leaving with a 50/50 guarantee or Fate Point
+  successChance: number     // chance of getting all copies, weighted over every case; 1 only when secured
 }
 
 // ── Nav ───────────────────────────────────────────────────────────────────────
